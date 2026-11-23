@@ -105,6 +105,8 @@ label.fl input,label.fl select,label.fl textarea{margin-top:5px;font-weight:400}
 .tb-tools{display:flex;gap:8px;flex-wrap:wrap}
 .tool-btn{border:1px solid rgba(230,200,122,.35);background:rgba(255,255,255,.10);color:#f3e6c8;border-radius:12px;padding:8px 14px;font-weight:600;font-size:.92em;min-height:44px;white-space:nowrap}
 .tool-btn.on{background:var(--gold2);color:#3a2403;border-color:var(--gold2)}
+.tool-btn.editor-only{display:none}
+body.unlocked .tool-btn.editor-only{display:inline-block}
 .tb-row3{display:flex;gap:10px;margin-top:11px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .elder-pill{background:linear-gradient(180deg,#fdf3d0,#f0d488);color:#5d2a12;border:1px solid #c9a24b;border-radius:999px;padding:8px 18px;font-weight:700;font-size:.95em;min-height:42px}
 .elder-pill.on{background:linear-gradient(180deg,#ffe9a8,#e6c87a);box-shadow:0 0 0 3px rgba(230,200,122,.45)}
@@ -306,9 +308,9 @@ footer.site .orn{color:#a98534;letter-spacing:.4em}
       <div class="tb-row2">
         <div class="tb-search"><input type="search" id="q" placeholder="🔍 Tìm tên người thân…" aria-label="Tìm tên người thân"></div>
         <div class="tb-tools">
-          <button class="tool-btn" id="filterBtn" type="button">⚙️ Lọc</button>
-          <button class="tool-btn" id="themeBtn" type="button" title="Đổi giao diện sơ đồ">🎨</button>
-          <button class="tool-btn" id="fontBtn" type="button" title="Đổi cỡ chữ">Aa</button>
+          <button class="tool-btn editor-only" id="filterBtn" type="button">⚙️ Lọc</button>
+          <button class="tool-btn editor-only" id="themeBtn" type="button" title="Đổi giao diện sơ đồ">🎨</button>
+          <button class="tool-btn editor-only" id="fontBtn" type="button" title="Đổi cỡ chữ">Aa</button>
           <button class="tool-btn" id="noticeBtn" type="button">📣 Thông báo</button>
           <button class="tool-btn" id="editorBtn" type="button">✒️ Ban biên soạn</button>
           <button class="tool-btn" id="churchBtn" type="button">📍 Vị trí nhà thờ tổ</button>
@@ -1192,7 +1194,7 @@ function renderAll(){ renderClan(); renderTree(); renderTexts(); renderAnniv(); 
 $("#pinForm").addEventListener("submit",function(e){
   e.preventDefault();
   if($("#pinInput").value===state.pin){
-    unlocked=true; authPin=$("#pinInput").value; fetchShared();
+    unlocked=true; document.body.classList.add("unlocked"); authPin=$("#pinInput").value; fetchShared();
     $("#pinScreen").style.display="none"; $("#editBox").style.display="";
     var cf=$("#clanForm");
     F(cf,"name").value=state.clan.name; F(cf,"village").value=state.clan.village;
@@ -1205,7 +1207,7 @@ $("#pinForm").addEventListener("submit",function(e){
   $("#pinInput").value="";
 });
 $("#lockBtn").addEventListener("click",function(){
-  unlocked=false; $("#editBox").style.display="none"; $("#pinScreen").style.display=""; renderDecl();
+  unlocked=false; document.body.classList.remove("unlocked"); $("#editBox").style.display="none"; $("#pinScreen").style.display=""; renderDecl();
 });
 $("#changePinForm").addEventListener("submit",function(e){
   e.preventDefault(); var v=F(e.target,"newpin").value.trim();
