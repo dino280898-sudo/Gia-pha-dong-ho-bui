@@ -698,10 +698,10 @@ function saveData(){
   }
 }
 
-/* ---------- DONG BO CHUNG QUA VERCEL (api/data.js + Blob) ---------- */
-/* Doc luu chung: 1 file JSON duy nhat gia-pha/state.json. Khong polling:
-   chi doc 1 lan khi mo trang, chi ghi khi Ban bien soan luu (debounce).
-   Neu may chu chua san sang, trang van chay binh thuong bang localStorage. */
+/* ---------- DONG BO CHUNG QUA VERCEL (api/data.js + Apps Script/Drive) ---------- */
+/* File chung: gia-pha-state.json trên Drive của user. Không polling:
+   chỉ đọc 1 lần khi mở trang, chỉ ghi khi Ban biên soạn lưu (debounce).
+   Nếu máy chủ chưa sẵn sàng, trang vẫn chạy bình thường bằng localStorage. */
 var SYNC_URL="/api/data";
 var authPin="";
 var lastSyncedJson="";
@@ -709,6 +709,15 @@ var syncTimer=null;
 var localSavedAt="";
 var lastLocalMsg="";
 var syncMsg="\u2022 \u0110\u1ed3ng b\u1ed9 chung: \u0111ang ki\u1ec3m tra m\u00e1y ch\u1ee7\u2026";
+/* Chống tab cũ ghi đè bản chung mới hơn (xảy ra 2 lần ngày 23/11/2026): baseHash
+   là hash của bản chung mà tab này đọc lần cuối; mỗi lần lưu chung gửi kèm,
+   máy chủ chỉ cho ghi khi khớp đúng bản đang lưu, khác thì trả 409 stale và
+   tab này dừng đồng bộ (syncBlocked) cho tới khi tải lại trang. Hàm docHash
+   phải giống hệt bên api/data.js (JSON chuẩn hoá + FNV-1a). */
+var baseHash="";
+var syncBlocked=false;
+function canonicalJson(v){if(v===null||typeof v!=="object")return JSON.stringify(v);if(Array.isArray(v))return "["+v.map(canonicalJson).join(",")+"]";var k=Object.keys(v).sort();return "{"+k.map(function(x){return JSON.stringify(x)+":"+canonicalJson(v[x]);}).join(",")+"}";}
+function docHash(doc){var s=canonicalJson(doc||{});var h=0x811c9dc5;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return ("0000000"+h.toString(16)).slice(-8);}
 try{var _raw0=localStorage.getItem(STORAGE_KEY);if(_raw0){var _d0=JSON.parse(_raw0);if(_d0&&_d0.savedAt)localSavedAt=_d0.savedAt;}}catch(e){}
 function setSyncMsg(m){syncMsg=m||"";saveStatusText(lastLocalMsg||"");}
 function applySharedDoc(d){
@@ -724,6 +733,7 @@ function fetchShared(){
   fetch(SYNC_URL,{cache:"no-store"}).then(function(r){return r.json();}).then(function(j){
     if(!j||!j.exists||!j.data){ setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: ch\u01b0a c\u00f3 b\u1ea3n l\u01b0u chung tr\u00ean m\u00e1y ch\u1ee7 \u2014 b\u1ea3n \u0111\u1ea7u ti\u00ean b\u1ea1n l\u01b0u s\u1ebd t\u1ea1o b\u1ea3n chung."); return; }
     var sharedAt=j.data.savedAt||"";
+    baseHash=docHash(j.data);
     if(!localSavedAt||(sharedAt&&sharedAt>localSavedAt)){
       if(applySharedDoc(j.data)){
         renderAll();
@@ -736,16 +746,17 @@ function fetchShared(){
       setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: b\u1ea3n tr\u00ean m\u00e1y n\u00e0y \u0111\u00e3 m\u1edbi nh\u1ea5t.");
       if(unlocked&&authPin){ lastSyncedJson=""; queueSync(); }
     }
-  }).catch(function(){ setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: ch\u01b0a k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c m\u00e1y ch\u1ee7 (Blob c\u00f3 th\u1ec3 \u0111ang b\u1ecb kh\u00f3a) \u2014 d\u1eef li\u1ec7u v\u1eabn l\u01b0u tr\u00ean m\u00e1y n\u00e0y, h\u00e3y Xu\u1ea5t JSON d\u1ef1 ph\u00f2ng."); });
+  }).catch(function(){ setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: ch\u01b0a k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c m\u00e1y ch\u1ee7 \u2014 d\u1eef li\u1ec7u v\u1eabn l\u01b0u tr\u00ean m\u00e1y n\u00e0y, h\u00e3y Xu\u1ea5t JSON d\u1ef1 ph\u00f2ng."); });
 }
-function queueSync(){ if(!unlocked||!authPin)return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,1500); }
+function queueSync(){ if(syncBlocked||!unlocked||!authPin)return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,1500); }
 function syncNow(){
-  if(!unlocked||!authPin)return;
+  if(syncBlocked||!unlocked||!authPin)return;
   var body=serializeState();
   if(body===lastSyncedJson)return;
   setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: \u0111ang l\u01b0u b\u1ea3n chung\u2026");
-  fetch(SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:authPin,data:JSON.parse(body)})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(o){
-    if(o.ok&&o.j&&o.j.ok){ lastSyncedJson=body; try{localSavedAt=JSON.parse(body).savedAt||localSavedAt;}catch(e){} setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: \u0111\u00e3 l\u01b0u, m\u1ecdi m\u00e1y m\u1edf link \u0111\u1ec1u th\u1ea5y b\u1ea3n n\u00e0y."); }
+  fetch(SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:authPin,data:JSON.parse(body),baseHash:baseHash})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(o){
+    if(o.ok&&o.j&&o.j.ok){ lastSyncedJson=body; if(o.j.docHash)baseHash=o.j.docHash; try{localSavedAt=JSON.parse(body).savedAt||localSavedAt;}catch(e){} setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: \u0111\u00e3 l\u01b0u, m\u1ecdi m\u00e1y m\u1edf link \u0111\u1ec1u th\u1ea5y b\u1ea3n n\u00e0y."); }
+    else if(o.j&&o.j.error==="stale"){ syncBlocked=true; setSyncMsg("⚠ Dữ liệu chung đã có bản mới hơn (có thể bạn đã lưu ở tab/máy khác, hoặc vừa có khai báo mới) — tab này KHÔNG ghi đè để khỏi mất dữ liệu. Hãy tải lại trang để lấy bản mới nhất rồi sửa tiếp. Nếu vừa sửa gì trong tab này thì chép lại trước khi tải lại."); }
     else if(o.j&&o.j.error==="wrong_pin"){ setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: sai m\u00e3 PIN \u2014 b\u1ea3n n\u00e0y ch\u01b0a l\u01b0u chung, ch\u1ec9 l\u01b0u tr\u00ean m\u00e1y n\u00e0y."); }
     else if(o.j&&o.j.error==="blob_unavailable"){ setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: m\u00e1y ch\u1ee7 l\u01b0u tr\u1eef Blob \u0111ang b\u1ecb kh\u00f3a \u2014 b\u1ea3n n\u00e0y ch\u1ec9 l\u01b0u tr\u00ean m\u00e1y n\u00e0y, h\u00e3y Xu\u1ea5t JSON d\u1ef1 ph\u00f2ng."); }
     else setSyncMsg("\u2022 \u0110\u1ed3ng b\u1ed9 chung: l\u01b0u l\u1ed7i ("+((o.j&&o.j.error)||"kh\u00f4ng r\u00f5")+") \u2014 b\u1ea3n n\u00e0y ch\u1ec9 l\u01b0u tr\u00ean m\u00e1y n\u00e0y.");
